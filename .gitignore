@@ -4,7 +4,7 @@ __pycache__/
 *$py.class
 
 # backup file
-.chattr.bak
+/backup/
 
 # C extensions
 *.so
