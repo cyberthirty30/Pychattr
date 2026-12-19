@@ -1,6 +1,6 @@
 # Pychattr
 
-Pychattr provides separate Python 2 and Python 3 implementations of a subset of the Linux `chattr` command: `chattr.py2` and `chattr.py3`. Both communicate directly with the kernel through `fcntl.ioctl()` and the `FS_IOC_GETFLAGS` / `FS_IOC_SETFLAGS` interfaces, so neither depends on the `/usr/bin/chattr` binary.
+Pychattr provides separate Python 2 and Python 3 implementations of a subset of the Linux `chattr` command: `chattr.py2` and `chattr.py3`. The `chattr.py` dispatcher automatically selects the matching implementation for the running Python version. All implementations communicate directly with the kernel through `fcntl.ioctl()` and the `FS_IOC_GETFLAGS` / `FS_IOC_SETFLAGS` interfaces, so they do not depend on the `/usr/bin/chattr` binary.
 
 It is designed for controlled environments such as Linux-based CTF and King of the Hill machines where the system `chattr` executable may be unavailable.
 
@@ -36,17 +36,24 @@ git clone https://github.com/cyberthirty30/Pychattr.git
 cd Pychattr
 ```
 
-Choose the implementation for the Python version available on the target:
+The dispatcher automatically checks the running Python major version:
 
 | File | Runtime | Entry point |
 | --- | --- | --- |
-| `chattr.py2` | Python 2 | `python2 chattr.py2` |
-| `chattr.py3` | Python 3 | `python3 chattr.py3` |
+| `chattr.py` | Python 2 or 3 | `python chattr.py` |
+| `chattr.py2` | Python 2 only | `python2 chattr.py2` |
+| `chattr.py3` | Python 3 only | `python3 chattr.py3` |
 
-Make both scripts executable:
+Make the scripts executable:
 
 ```bash
-chmod +x chattr.py2 chattr.py3
+chmod +x chattr.py chattr.py2 chattr.py3
+```
+
+Run the automatic dispatcher:
+
+```bash
+./chattr.py
 ```
 
 Run the Python 3 version directly:
@@ -68,7 +75,7 @@ To copy Pychattr to another authorized host, first serve or transfer the appropr
 python3 -m http.server 8000
 
 # On the target host
-curl http://<HOST_IP>:8000/chattr.py3 -o /tmp/chattr
+curl http://<HOST_IP>:8000/chattr.py -o /tmp/chattr
 chmod +x /tmp/chattr
 ```
 
@@ -83,6 +90,7 @@ chattr [-RVf] [-+=flags] files...
 Options and attributes may appear before the target paths:
 
 ```bash
+./chattr.py [operator][flags] [operator][flags] <path> [path...]
 ./chattr.py2 [operator][flags] [operator][flags] <path> [path...]
 ./chattr.py3 [operator][flags] [operator][flags] <path> [path...]
 ```
@@ -141,7 +149,7 @@ Note that Pychattr's mappings differ from a full native `chattr` parser in detai
 ### Make a file immutable
 
 ```bash
-sudo ./chattr.py3 +i /root/king.txt
+sudo ./chattr.py +i /root/king.txt
 ```
 
 The file cannot normally be modified, renamed, deleted, or linked until its immutable attribute is removed.
@@ -149,13 +157,13 @@ The file cannot normally be modified, renamed, deleted, or linked until its immu
 ### Remove the immutable attribute
 
 ```bash
-sudo ./chattr.py3 -i /root/king.txt
+sudo ./chattr.py -i /root/king.txt
 ```
 
 ### Make a file append-only
 
 ```bash
-sudo ./chattr.py3 +a /var/log/critical.log
+sudo ./chattr.py +a /var/log/critical.log
 ```
 
 Append-only files cannot be overwritten or truncated by normal file operations.
@@ -165,13 +173,13 @@ Append-only files cannot be overwritten or truncated by normal file operations.
 The `-R` switch traverses directories and applies the operation to regular files and directories:
 
 ```bash
-sudo ./chattr.py3 -R +i /srv/app
+sudo ./chattr.py -R +i /srv/app
 ```
 
 Remove the attribute recursively:
 
 ```bash
-sudo ./chattr.py3 -R -i /srv/app
+sudo ./chattr.py -R -i /srv/app
 ```
 
 Symlinks are not opened or modified.
@@ -179,19 +187,19 @@ Symlinks are not opened or modified.
 ### Set an exact attribute value
 
 ```bash
-sudo ./chattr.py3 =d /srv/app/data.txt
+sudo ./chattr.py =d /srv/app/data.txt
 ```
 
 This replaces the current attribute set with the requested flags:
 
 ```bash
-sudo ./chattr.py3 =id /srv/app/data.txt
+sudo ./chattr.py =id /srv/app/data.txt
 ```
 
 ### Print attribute changes
 
 ```bash
-sudo ./chattr.py3 -V +i /root/king.txt
+sudo ./chattr.py -V +i /root/king.txt
 ```
 
 Output has the form:
@@ -205,16 +213,24 @@ The values are hexadecimal inode-attribute masks.
 ### Suppress error messages
 
 ```bash
-sudo ./chattr.py3 -f -R +i /srv/app
+sudo ./chattr.py -f -R +i /srv/app
 ```
 
 ### Change several paths
 
 ```bash
-sudo ./chattr.py3 +i /root/king.txt /srv/app/backup.txt
+sudo ./chattr.py +i /root/king.txt /srv/app/backup.txt
 ```
 
 ## How It Works
+
+When `chattr.py` starts, it checks `sys.version_info[0]`:
+
+- Python 2 loads `chattr.py2` with `execfile()`.
+- Python 3 loads `chattr.py3` with `compile()` and `exec()`.
+- The loaded script receives `__name__ == "__main__"` and `__file__` set to the selected implementation path.
+
+If the selected file is missing, the dispatcher prints `required script not found` and exits with status `1`. Other Python major versions print `unsupported Python version` and also exit with status `1`.
 
 For each path, Pychattr:
 
@@ -267,9 +283,9 @@ Before applying an attribute to important data, test it on a disposable file on 
 
 ```bash
 touch /tmp/pychattr-test
-sudo ./chattr.py3 +i /tmp/pychattr-test
-sudo ./chattr.py3 -V /tmp/pychattr-test
-sudo ./chattr.py3 -i /tmp/pychattr-test
+sudo ./chattr.py +i /tmp/pychattr-test
+sudo ./chattr.py -V /tmp/pychattr-test
+sudo ./chattr.py -i /tmp/pychattr-test
 rm -f /tmp/pychattr-test
 ```
 
@@ -308,11 +324,15 @@ python3 chattr.py3 +i file
 
 ```text
 .
+├── chattr.py   # Automatic Python 2/3 dispatcher
 ├── chattr.py2 # Python 2 implementation
 ├── chattr.py3 # Python 3 implementation
+├── .gitignore # Ignores 
 ├── LICENSE    # MIT license
 └── README.md  # Project documentation
 ```
+
+The repository ignores `.chattr.bak`, a local backup file, so it will not be added as an untracked file by default.
 
 ## Contributing
 
